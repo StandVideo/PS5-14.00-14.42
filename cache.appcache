@@ -7,9 +7,6 @@ elfldr.elf
 img/BG.jpg
 index.html
 payloads/pldmgr_v0.6.6.elf
-payloads/kstuff-14xx.elf
-payloads/nexHEN-PS5.elf
-payloads/shadowmountplus-14.xx.elf
 src/core.js
 src/firmware/calibration/14.00.js
 src/firmware/calibration/14.10.js
