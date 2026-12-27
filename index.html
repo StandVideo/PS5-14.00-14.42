@@ -128,6 +128,7 @@
       </p>
     </main>
 
+    <!-- CACHE MANAGER -->
     <script>
       (function () {
         const percent =
@@ -138,6 +139,8 @@
 
         const message =
           document.getElementById("cache-message");
+
+        let started = false;
 
         function update(value, text, state) {
           const amount = Math.max(
@@ -151,6 +154,36 @@
           message.className = state || "";
         }
 
+        // Load core.js first, then main.js
+        function startScripts() {
+          if (started) return;
+          started = true;
+
+          update(100, "READY - STARTING SCRIPTS", "ready");
+
+          function loadScript(src, callback) {
+            const script = document.createElement("script");
+
+            script.src = src;
+            script.async = false;
+
+            script.onload = function () {
+              if (callback) callback();
+            };
+
+            script.onerror = function () {
+              update(100, "SCRIPT ERROR: " + src, "error");
+            };
+
+            document.body.appendChild(script);
+          }
+
+          loadScript("src/core.js", function () {
+            loadScript("src/main.js");
+          });
+        }
+
+        // AppCache support check
         if (!("applicationCache" in window)) {
           update(0, "NOT SUPPORTED BY THIS BROWSER", "error");
           return;
@@ -160,18 +193,14 @@
 
         function ready() {
           update(100, "READY", "ready");
+          startScripts();
         }
 
         function checkStatus() {
           switch (appCache.status) {
             case appCache.IDLE:
             case appCache.UPDATEREADY:
-            case appCache.OBSOLETE:
-              if (appCache.status === appCache.OBSOLETE) {
-                update(0, "OBSOLETE", "error");
-              } else {
-                ready();
-              }
+              ready();
               break;
 
             case appCache.CHECKING:
@@ -180,6 +209,10 @@
 
             case appCache.DOWNLOADING:
               update(0, "DOWNLOADING...", "");
+              break;
+
+            case appCache.OBSOLETE:
+              update(0, "OBSOLETE", "error");
               break;
 
             case appCache.UNCACHED:
@@ -203,8 +236,6 @@
               (event.loaded / event.total) * 100;
 
             update(value, "DOWNLOADING...", "");
-          } else {
-            update(0, "DOWNLOADING...", "");
           }
         });
 
@@ -221,32 +252,6 @@
         });
 
         checkStatus();
-      })();
-    </script>
-
-    <script>
-      (function () {
-        const FALLBACK =
-          'https://standvideo.github.io/PS5-14.00-14.42/src/main.js';
-
-        const cacheBust = '?v=' + Date.now();
-
-        function load(src, onerror) {
-          const script = document.createElement('script');
-
-          script.src = src + cacheBust;
-          script.async = false;
-
-          if (onerror) {
-            script.onerror = onerror;
-          }
-
-          document.body.appendChild(script);
-        }
-
-        load('src/main.js', function () {
-          load(FALLBACK);
-        });
       })();
     </script>
   </body>
