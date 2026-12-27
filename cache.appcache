@@ -1,0 +1,10 @@
+CACHE MANIFEST
+# Stand Jailbreak interface cache - 2026-12-27
+
+CACHE:
+index.html
+styles.css
+img/BG.jpg
+
+NETWORK:
+*
