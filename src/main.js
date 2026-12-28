@@ -59,8 +59,6 @@ function load_script(src) {
       script.remove();
     }
 
-    // Ordered execution even when several scripts are fetched in parallel.
-    script.async = false;
     script.src = src.includes('?') ? src : `${src}?v=${CACHE_TAG}`;
     script.onload = () => {
       cleanup();
@@ -80,13 +78,11 @@ function load_script(src) {
 async function main() {
   await load_script('src/core.js');
   logger.init();
-  mark_time('load: src/core.js');
   mark_time('main: start');
 
   version.init();
 
   await load_script('src/firmware/supported.js');
-  mark_time('load: src/firmware/supported.js');
 
   if (version.console !== 5) throw new Error(`Unsupported console ${version.console}`);
 
@@ -106,41 +102,31 @@ async function main() {
 
   logger.info(`Detected PS5 firmware ${FW_VERSION} — supported.`);
 
-  // Fetch the independent chain scripts in parallel; script.async=false keeps
-  // execution in insertion order so dependencies (offsets -> calibration ->
-  // impl -> arw/boot -> fontranges-entry) stay identical.
-  const bootQuery = window.location.search || '';
-  const bootScript = /(?:\?|&)(?:full|debug|slow)=1\b/.test(bootQuery)
- ? 'src/native/boot.original.js'
- : /(?:\?|&)unmin=1\b/.test(bootQuery)
- ? 'src/native/boot.fast.js'
- : 'src/native/boot.fast.min.js';
-  const chainScripts = [
-    `src/firmware/offsets/${FW_VERSION}.js`,
-    `src/firmware/calibration/${FW_VERSION}.js`,
-    'src/firmware/impl.js',
-    'src/webkit/arw.js',
-    bootScript,
-    'src/webkit/fontranges-entry.js',
-  ];
-  await Promise.all(
-    chainScripts.map((src) => load_script(src).then(() => mark_time(`load: ${src}`))),
-  );
-
+  await load_script(`src/firmware/offsets/${FW_VERSION}.js`);
   if (typeof OFFSETS === 'undefined' || OFFSETS.firmware !== FW_VERSION) {
     throw new Error(`Offsets do not match firmware ${FW_VERSION}`);
   }
   if (OFFSETS.calibrated === false) {
     logger.info(`offsets: placeholder values for ${FW_VERSION}`);
   }
+  await load_script(`src/firmware/calibration/${FW_VERSION}.js`);
   if (typeof GEOMETRY === 'undefined' || GEOMETRY.firmware !== FW_VERSION) {
     throw new Error(`Calibration does not match firmware ${FW_VERSION}`);
   }
   if (!GEOMETRY.calibrated) {
     logger.info(`geometry: placeholder values for ${FW_VERSION}`);
   }
-  // Native helper modules (rop.js, call.js, arena.js, userland.js) are no
-  // longer loaded; the handful of boot-path helpers live in src/core.js.
+  await load_script('src/firmware/impl.js');
+  await load_script('src/webkit/arw.js');
+  const bootScript = /(?:\?|&)(?:full|debug|slow)=1\b/.test(window.location.search)
+ ? 'src/native/boot.original.js'
+ : 'src/native/boot.fast.js';
+ await load_script(bootScript);
+  await load_script('src/native/rop.js');
+  await load_script('src/native/call.js');
+  await load_script('src/native/arena.js');
+  await load_script('src/userland.js');
+  await load_script('src/webkit/fontranges-entry.js');
   mark_time('main: scripts loaded');
 
   const result = await fontranges_main();
@@ -160,58 +146,9 @@ async function main() {
   // mixed-content-blocked, so this works from https/GitHub too). elfldr
   // downloads + spawns pldmgr itself. We wait a moment so elfldr has bound 9021.
   try {
-    const params = new URLSearchParams(window.location.search || '');
-    const probeFetch = (url, timeoutMs) => new Promise((resolve, reject) => {
-      let settled = false;
-      let controller = null;
-      const finish = (fn, value) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        fn(value);
-      };
-      const timer = setTimeout(() => {
-        try { if (controller) controller.abort(); } catch (ignore) {}
-        finish(reject, new Error('probe-timeout'));
-      }, timeoutMs);
-      try {
-        if (typeof fetch !== 'function') { finish(reject, new Error('fetch-unavailable')); return; }
-        const init = { mode: 'no-cors', cache: 'no-store' };
-        if (typeof AbortController === 'function') {
-          controller = new AbortController();
-          init.signal = controller.signal;
-        }
-        fetch(url, init).then((response) => finish(resolve, response), (error) => finish(reject, error));
-      } catch (e) {
-        finish(reject, e);
-      }
-    });
-    const waitForElfldr = async (timeoutMs) => {
-      const started = perf_now();
-      let attempts = 0;
-      let lastErr = '';
-      while (perf_now() - started < timeoutMs) {
-        attempts++;
-        try {
-          await probeFetch('http://127.0.0.1:9021/?probe=' + attempts, 400);
-          return { ok: true, ms: Math.round(perf_now() - started), attempts, lastErr };
-        } catch (e) {
-          lastErr = `${(e && e.name) || 'Error'}:${(e && e.message) || e}`;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      return { ok: false, ms: Math.round(perf_now() - started), attempts, lastErr };
-    };
-    if (params.get('probe9021') === '1') {
-      logger.info('probe9021: elfldr 127.0.0.1:9021 yoklaniyor...');
-      const probe = await waitForElfldr(3000);
-      logger.info(`probe9021: ok=${probe.ok} ms=${probe.ms} attempts=${probe.attempts} err=${probe.lastErr}`);
-      if (params.get('nopld') === '1') return;
-    }
     // Diagnostic switches: ?nopld=1 skips the auto pldmgr navigation (tests the
-    // jailbreak's stability on its own); ?plddelay=<ms> changes the fixed wait;
-    // ?readypoll=1 probes elfldr on 9021 and hands off as soon as it responds.
-    if (params.get('nopld') === '1' || params.get('noautoload') === '1') {
+    // jailbreak's stability on its own); ?plddelay=<ms> changes the 3 s wait.
+    if (/(?:\?|&)nopld=1\b/.test(window.location.search)) {
       logger.info('pldmgr autoload skipped (?nopld=1) — console stays on this page.');
       return;
     }
@@ -222,7 +159,7 @@ async function main() {
     // bytes, so the ELF is corrupt/truncated. raw.githubusercontent.com serves
     // it raw: application/octet-stream, real Content-Length, no gzip, 200 direct
     // (no redirect). Change the owner/repo/branch here if you fork or rename.
-    let pmUrl = 'https://raw.githubusercontent.com/StandVideo/PS5-14.00-14.42/refs/heads/HTML/payloads/pldmgr_v0.6.6.elf';
+    let pmUrl = 'https://raw.githubusercontent.com/eymenhuda/elnino/main/payloads/pldmgr_v0.6.6.elf';
     try {
       // Local/LAN test server: fetch the ELF from the same origin (fast, no
       // internet roundtrip, and not gzipped like GitHub Pages).
@@ -236,26 +173,13 @@ async function main() {
     logger.info('=== Jailbreak complete — loading PS5 Payload Manager v0.6.6 now… ===');
     logger.info(`via elfldr: ${dest}`);
     const go = () => { try { window.location.href = dest; } catch (e) {} };
-    // On plain HTTP pages (LAN test server / installed autoloader page) poll
-    // elfldr and hand off as soon as it answers. HTTPS pages skip the probe
-    // because mixed-content rules block fetch() to http://127.0.0.1.
-    const readyQuery = params.get('readypoll');
-    const useReadyPoll = readyQuery === '1' ||
-      (readyQuery !== '0' && location.protocol === 'http:' && !pmDelayMatch);
-    if (useReadyPoll) {
-      logger.info('readypoll: elfldr hazir olana kadar yoklaniyor...');
-      const ready = await waitForElfldr(5000);
-      logger.info(`readypoll: ok=${ready.ok} ms=${ready.ms} attempts=${ready.attempts} err=${ready.lastErr}`);
-      go();
-      return;
-    }
     if (pmDelayMatch) {
       // Explicit fixed delay override (?plddelay=<ms>).
       setTimeout(go, Math.max(0, Math.min(60000, Number(pmDelayMatch[1]))));
     } else {
       // elfldr needs a moment after the chain returns to bind 127.0.0.1:9021.
-      // Wait 500 ms by default (override with ?plddelay=<ms> for tuning);
-      // ?readypoll=1 uses fetch probing instead.
+      // Port probing from the page is blocked on PS5 WebKit, so wait 500 ms
+      // (override with ?plddelay=<ms> for tuning).
       setTimeout(go, 500);
     }
   } catch (e) {
