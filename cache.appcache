@@ -29,7 +29,6 @@ src/native/arena.js
 src/native/boot.fast.js
 src/native/boot.js
 src/native/boot.original.js
-src/native/boot.fast.min.js
 src/native/call.js
 src/native/rop.js
 src/poc/payload.js
