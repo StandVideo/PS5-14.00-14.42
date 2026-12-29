@@ -222,18 +222,18 @@ async function main() {
     // bytes, so the ELF is corrupt/truncated. raw.githubusercontent.com serves
     // it raw: application/octet-stream, real Content-Length, no gzip, 200 direct
     // (no redirect). Change the owner/repo/branch here if you fork or rename.
-    let pmUrl = 'https://raw.githubusercontent.com/StandVideo/PS5-14.00-14.42/refs/heads/HTML/payloads/pldmgr_v0.6.6.elf';
+    let pmUrl = 'https://raw.githubusercontent.com/StandVideo/PS5-14.00-14.42/refs/heads/HTML/payloads/pldmgr_v0.6.7.elf';
     try {
       // Local/LAN test server: fetch the ELF from the same origin (fast, no
       // internet roundtrip, and not gzipped like GitHub Pages).
       if (/^https?:$/.test(location.protocol) &&
           /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)) {
-        pmUrl = location.origin + '/payloads/pldmgr_v0.6.6.elf';
+        pmUrl = location.origin + '/payloads/pldmgr_v0.6.7.elf';
       }
     } catch (e) {}
     const dest = 'http://127.0.0.1:9021/?uri=' + encodeURIComponent(pmUrl);
     logger.info('');
-    logger.info('=== Jailbreak complete — loading PS5 Payload Manager v0.6.6 now… ===');
+    logger.info('=== Jailbreak complete — loading PS5 Payload Manager v0.6.7 now… ===');
     logger.info(`via elfldr: ${dest}`);
     const go = () => { try { window.location.href = dest; } catch (e) {} };
     // On plain HTTP pages (LAN test server / installed autoloader page) poll
